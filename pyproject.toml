@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aihubeasytool"
+version = "0.1.0"
+description = "AI Hub 데이터셋과 첨부자료를 탐색하고 선택 다운로드하는 로컬 웹 및 CLI"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["requests>=2.31,<3", "beautifulsoup4>=4.12,<5", "fastapi>=0.110,<1", "uvicorn>=0.27,<1"]
+
+[project.optional-dependencies]
+browser = ["playwright>=1.44,<2"]
+test = ["httpx>=0.27,<1"]
+
+[project.scripts]
+aihub = "aihubeasytool.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"aihubeasytool.web" = ["static/*.html","static/*.js","static/*.css"]
+
+[tool.setuptools.data-files]
+"share/aihubeasytool" = ["aihubdatasets.list"]

@@ -11,6 +11,11 @@ from .service import Service
 
 def parser():
     cli = argparse.ArgumentParser(prog="aihub", description="AI Hub 데이터셋 검색·선택 다운로드")
+    cli.add_argument(
+        "--synthetic",
+        action="store_true",
+        help="AI Hub 계정·API 키 없이 시연용 합성 데이터로 실행 (환경변수 AIHUB_SYNTHETIC=1과 같음)",
+    )
     sub = cli.add_subparsers(dest="command", required=True)
 
     def command(name, help_text, key=False):
@@ -106,8 +111,10 @@ def human(result):
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
-        service = Service(output=getattr(args, "output", None))
+        service = Service(output=getattr(args, "output", None), synthetic=args.synthetic or None)
         cmd = args.command
+        if service.synthetic and not args.json and cmd != "web":
+            print("[합성 데이터 모드] 실제 AI Hub 데이터가 아닌 시연용 생성 자료입니다.", file=sys.stderr)
         if cmd == "web":
             import uvicorn
 
@@ -116,6 +123,8 @@ def main(argv=None):
             uvicorn.run(create_app(service), host="127.0.0.1", port=args.port)
             return 0
         if cmd == "login":
+            if service.synthetic:
+                raise ValueError("합성 데이터 모드에는 AI Hub 로그인이 필요하지 않습니다.")
             browser.login(service.store.directory)
             print("AI Hub 브라우저 세션을 저장했습니다.")
             return 0

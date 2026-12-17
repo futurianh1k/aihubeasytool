@@ -1,10 +1,9 @@
-import fcntl
 import json
 import os
 import threading
 import time
 
-from .jobs import process_token
+from .osutil import FileLock, LockBusy, process_token
 
 
 def status(service):
@@ -20,11 +19,10 @@ def status(service):
 
 
 def start(service, limit=None, refresh=False, background=False):
-    lock = (service.store.directory / "index.lock").open("a")
+    lock = FileLock(service.store.directory / "index.lock")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        lock.close()
+        lock.acquire()
+    except LockBusy:
         raise ValueError("이미 부속 자료 색인을 진행하고 있습니다.") from None
     with service.store.connect() as db:
         where = "active=1" if refresh else "active=1 AND resources_at IS NULL"
@@ -65,7 +63,7 @@ def start(service, limit=None, refresh=False, background=False):
             try:
                 save()
             finally:
-                lock.close()
+                lock.release()
 
     save()
     if background:

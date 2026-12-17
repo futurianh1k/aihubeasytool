@@ -199,7 +199,7 @@ async function detailView(key, stamp) {
   document.title = data.name + " · AI Hub 탐색기";
   main.innerHTML = `<div class="crumb"><a href="${esc(lastCatalog)}">데이터셋 목록</a></div>
     <header class="detail-head"><span class="key">데이터셋 ${esc(key)}</span>
-    <h1>${esc(data.name)}</h1>${external(data.url,"AI Hub 공식 상세 페이지")}</header>
+    <h1>${esc(data.name)}</h1>${data.synthetic ? '<p class="synthetic-note">'+esc(data.notice)+'</p>' : external(data.url,"AI Hub 공식 상세 페이지")}</header>
     <div class="tabbar" role="group" aria-label="상세 정보 종류">
     ${Object.entries(tabs).map(([tab,title]) => '<button data-tab="'+tab+'" aria-pressed="'+(tab==="files")+'">'+title+'</button>').join("")}</div>
     <section id="pane" aria-label="선택한 상세 정보"></section><section id="preview" aria-live="polite"></section>`;
@@ -511,4 +511,16 @@ document.querySelector(".skip").addEventListener("click",e => {
   main.focus();
 });
 window.addEventListener("hashchange",()=>{window.scrollTo({top:0});route();});
+
+async function showMode() {
+  try {
+    const state = await api("/api/status");
+    const banner = document.querySelector("#mode-banner");
+    if (!state.synthetic || !banner) return;
+    banner.innerHTML = '<div class="wrap"><strong>합성 데이터 모드</strong> · ' + esc(state.notice) +
+      ' · 저장 위치 <code>' + esc(state.output) + '</code></div>';
+    banner.hidden = false;
+  } catch { /* 상태 표시는 부가 정보이므로 본 화면 동작을 막지 않는다. */ }
+}
+showMode();
 route();

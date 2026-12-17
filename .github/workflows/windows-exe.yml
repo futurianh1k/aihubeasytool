@@ -3,6 +3,7 @@ name: Windows exe
 on:
   push:
     branches: [main, "claude/**"]
+    tags: ["v*"]
     paths-ignore: ["docs/**", "**.md"]
   pull_request:
   workflow_dispatch:
@@ -56,3 +57,28 @@ jobs:
             dist/AIHubExplorer.exe.sha256.txt
           retention-days: 30
           if-no-files-found: error
+
+  # v* 태그를 push하면 같은 실행에서 검증을 통과한 exe로 GitHub Release를 만든다.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: AIHubExplorer-windows-x64
+          path: dist
+
+      - name: Create release with exe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cp packaging/RELEASE_NOTES.md notes.md
+          printf '\n## 무결성\n\n`%s`\n' "$(cat dist/AIHubExplorer.exe.sha256.txt | tr -d '\r')" >> notes.md
+          gh release create "$TAG" dist/AIHubExplorer.exe dist/AIHubExplorer.exe.sha256.txt \
+            --title "AI Hub 탐색기 $TAG (Windows 실행 파일)" --notes-file notes.md --verify-tag

@@ -124,3 +124,6 @@ label.inline { display:inline-flex; align-items:center; gap:.5rem }
   .metrics { grid-template-columns:1fr 1fr }
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+.mode-banner { background:#fff4d6; border-bottom:1px solid #e3c46d; color:#4d3b00; font-size:.92rem; padding:.55rem 0 }
+.mode-banner code { background:#fbe7ae }
+.synthetic-note { color:#7a5a00; font-weight:600 }

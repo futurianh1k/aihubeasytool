@@ -53,6 +53,8 @@ def preview(service, key, selection):
         reason = None
         if item.get("method") == "video":
             reason = "교육 영상은 상세 페이지의 재생 링크를 사용하세요."
+        elif getattr(service, "synthetic", False) and item.get("method") == "button":
+            reason = "합성 데이터는 브라우저 클릭형 첨부 전송을 재현하지 않습니다."
         elif limit is not None:
             if status != "exact" or size is None:
                 reason = "정확한 파일 크기 미확인"
@@ -103,6 +105,17 @@ def secure_path(base, relative):
     return dest
 
 
+def _exclusive_copy(src, dst):
+    try:
+        with src.open("rb") as reader, dst.open("xb") as writer:
+            shutil.copyfileobj(reader, writer, 1024 * 1024)
+    except FileExistsError:
+        raise
+    except BaseException:
+        dst.unlink(missing_ok=True)
+        raise
+
+
 def publish(staging, target, paths):
     # 같은 파일시스템의 하드 링크는 기존 파일을 원자적으로 보호한다.
     for rel in paths:
@@ -117,7 +130,13 @@ def publish(staging, target, paths):
         for rel in paths:
             dst = secure_path(target, rel)
             dst.parent.mkdir(parents=True, exist_ok=True)
-            os.link(staging / rel, dst)
+            try:
+                os.link(staging / rel, dst)
+            except FileExistsError:
+                raise
+            except OSError:
+                # FAT·exFAT, 네트워크 드라이브 등 하드 링크가 없는 저장소는 새 파일로만 복사한다.
+                _exclusive_copy(staging / rel, dst)
             created.append(dst)
     except BaseException:
         for path in reversed(created):

@@ -135,6 +135,7 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(b["status"], "failed")
             self.assertEqual(target.read_bytes(), b"file")
 
+    @unittest.skipIf(os.name == "nt", "가짜 aihubshell 스크립트(shebang)는 POSIX에서만 실행된다")
     def test_folder_lock_failure_retry_and_background_worker(self):
         # 독립 워커가 가짜 공식 셸을 통해 실제 ZIP 파일을 생성한다.
         binaries = self.base / "bin"

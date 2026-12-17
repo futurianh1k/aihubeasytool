@@ -45,7 +45,7 @@ def session(directory):
     with requests.Session() as http:
         path = directory / "browser-session.json"
         if path.is_file():
-            state = json.loads(path.read_text())
+            state = json.loads(path.read_text(encoding="utf-8"))
             for cookie in state.get("cookies", []):
                 host = cookie["domain"].lstrip(".").lower()
                 expires = cookie.get("expires", -1)

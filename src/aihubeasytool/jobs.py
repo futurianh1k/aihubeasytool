@@ -1,50 +1,26 @@
-import fcntl
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import uuid
 import zipfile
-from contextlib import contextmanager
 from email.message import Message
 from pathlib import Path
 
 import requests
 
+from . import osutil, synthetic
 from .adapters import browser, shell, site
 from .downloads import preview, publish, secure_path
+from .osutil import process_token
 from .storage import now
 
-
-def process_token(pid):
-    try:
-        # 프로세스 ID가 재사용된 경우와 이전 부팅에서 남은 기록도 구별한다.
-        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-        if fields[0] == "Z":
-            return None
-        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-        return f"{pid}:{fields[19]}:{boot}"
-    except (OSError, IndexError):
-        return None
-
-
-@contextmanager
-def dataset_lock(target):
-    if target.is_symlink():
-        raise ValueError("결과 경로에는 심볼릭 링크를 사용할 수 없습니다.")
-    target.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fd = os.open(target, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise RuntimeError("같은 데이터셋 폴더에서 다른 다운로드가 실행 중입니다.") from None
-        yield
-    finally:
-        os.close(fd)
+# 기존 호출부와 테스트가 사용하는 이름을 유지한다.
+dataset_lock = osutil.directory_lock
 
 
 def _json(value):
@@ -129,17 +105,11 @@ def submit(service, key, selection, *, background=False, interactive=False):
     if background:
         try:
             proc = subprocess.Popen(
-                [
-                    sys.executable,
-                    "-m",
-                    "aihubeasytool.worker",
-                    str(service.store.directory),
-                    job_id,
-                ],
-                start_new_session=True,
+                osutil.worker_command(service.store.directory, job_id),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                **osutil.detached_options(),
             )
             with service.store.connect() as db:
                 db.execute(
@@ -147,8 +117,6 @@ def submit(service, key, selection, *, background=False, interactive=False):
                     (process_token(proc.pid) or f"{proc.pid}:exited", job_id),
                 )
             # 운영 중인 웹 프로세스에서 종료된 자식 프로세스를 회수한다.
-            import threading
-
             threading.Thread(target=proc.wait, daemon=True).start()
         except OSError:
             finish(service, job_id, "failed", "실행 실패", "작업 실행기를 시작할 수 없습니다.")
@@ -205,7 +173,26 @@ def _verify_attachment(path):
         raise RuntimeError("첨부 ZIP 파일이 완성되지 않았습니다.")
 
 
+def _synthetic_attachments(key, plan, staging, update):
+    paths = []
+    received = 0
+    for item in plan["items"]:
+        sub = secure_path(staging, Path("attachments") / item["id"])
+        sub.mkdir(parents=True)
+        base = received
+        path = synthetic.write_attachment(
+            key, item, sub, plan["max_file_size"], lambda n: update("전송", base + n)
+        )
+        received += path.stat().st_size
+        _verify_attachment(path)
+        update("산출물 확인", received)
+        paths.append(path.relative_to(staging))
+    return paths
+
+
 def _attachments(service, key, plan, staging, update):
+    if service.synthetic:
+        return _synthetic_attachments(key, plan, staging, update)
     paths = []
     received = 0
     limit = plan["max_file_size"]
@@ -314,14 +301,17 @@ def run(service, job_id, *, interactive=False):
                 for path in paths:
                     if secure_path(target, path).exists():
                         raise FileExistsError(f"기존 결과 파일을 보존했습니다. {path}")
-                shell.transfer(
-                    key,
-                    plan["items"],
-                    selection.get("all", False),
-                    staging,
-                    update,
-                    shell.api_key(interactive),
-                )
+                if service.synthetic:
+                    synthetic.transfer(key, plan["items"], staging, update)
+                else:
+                    shell.transfer(
+                        key,
+                        plan["items"],
+                        selection.get("all", False),
+                        staging,
+                        update,
+                        shell.api_key(interactive),
+                    )
                 for path in paths:
                     result = secure_path(staging, path)
                     if not result.is_file() or result.stat().st_size == 0:

@@ -5,8 +5,8 @@ from .jobs import get_job, run
 from .service import Service
 
 
-def main():
-    directory, job_id = sys.argv[1:]
+def main(argv=None):
+    directory, job_id = sys.argv[1:] if argv is None else argv
     service = Service(directory)
     service.output = Path(get_job(service, job_id)["output"]).parent
     run(service, job_id)

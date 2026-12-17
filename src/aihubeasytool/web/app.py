@@ -63,6 +63,10 @@ def create_app(service=None):
     def home():
         return FileResponse(static / "index.html")
 
+    @app.get("/api/status")
+    def status():
+        return service.status()
+
     @app.get("/api/datasets")
     def search(q: str = "", page: int = Query(1, ge=1), kind: str = ""):
         return service.store.search(q, page, kind)

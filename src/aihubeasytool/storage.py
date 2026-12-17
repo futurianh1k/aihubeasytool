@@ -1,5 +1,4 @@
 import json
-import os
 import sqlite3
 import sysconfig
 from contextlib import contextmanager
@@ -7,7 +6,10 @@ from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 
+from . import osutil
 from .catalog import parse_list
+
+SOURCES = ("aihub", "synthetic")
 
 
 def now():
@@ -19,6 +21,9 @@ def seed_path():
         Path(__file__).resolve().parents[2] / "aihubdatasets.list",
         Path(sysconfig.get_path("data")) / "share/aihubeasytool/aihubdatasets.list",
     ]
+    if osutil.bundle_dir():
+        # PyInstaller 단일 실행 파일은 압축을 푼 임시 폴더에 목록을 함께 둔다.
+        paths.insert(0, osutil.bundle_dir() / "aihubdatasets.list")
     try:
         dist = distribution("aihubeasytool")
         paths.extend(
@@ -34,10 +39,18 @@ def seed_path():
     raise RuntimeError("초기 데이터셋 목록을 찾을 수 없습니다. 패키지를 다시 설치하세요.")
 
 
+def default_directory(source="aihub"):
+    name = "aihubeasytool-synthetic" if source == "synthetic" else "aihubeasytool"
+    return osutil.state_home() / name
+
+
 class Store:
-    def __init__(self, directory=None):
-        base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-        self.directory = Path(directory or base / "aihubeasytool").resolve()
+    """source가 None이면 폴더에 기록된 모드를 따르고, 새 폴더는 실제 AI Hub 모드로 만든다."""
+
+    def __init__(self, directory=None, source=None):
+        if source not in (None, *SOURCES):
+            raise ValueError("알 수 없는 데이터 출처입니다.")
+        self.directory = Path(directory or default_directory(source)).resolve()
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.database = self.directory / "catalog.sqlite3"
         with self.connect() as db:
@@ -69,11 +82,44 @@ class Store:
                     db.execute(f"ALTER TABLE datasets ADD COLUMN {name} TEXT")
             if "speed_bps" not in {r[1] for r in db.execute("PRAGMA table_info(jobs)")}:
                 db.execute("ALTER TABLE jobs ADD COLUMN speed_bps INTEGER DEFAULT 0")
-            if not db.execute("SELECT 1 FROM datasets LIMIT 1").fetchone():
-                db.executemany(
-                    "INSERT OR IGNORE INTO datasets(key,name) VALUES(:key,:name)",
-                    parse_list(seed_path().read_text(encoding="utf-8-sig")),
+            stored = db.execute("SELECT value FROM settings WHERE key='source'").fetchone()
+            empty = not db.execute("SELECT 1 FROM datasets LIMIT 1").fetchone()
+            if stored:
+                self.source = stored[0]
+            else:
+                # 출처 기록 이전에 만든 상태 폴더는 실제 AI Hub 목록이다.
+                self.source = (source or "aihub") if empty else "aihub"
+                db.execute("INSERT INTO settings VALUES('source',?)", (self.source,))
+            if source and source != self.source:
+                raise RuntimeError(
+                    f"이 상태 폴더는 {self.label(self.source)} 모드로 만들어졌습니다. 다른 폴더를 지정하세요."
                 )
+            seeded = False
+            if empty:
+                if self.source == "synthetic":
+                    from . import synthetic
+
+                    rows = synthetic.catalog_rows()
+                    db.execute("INSERT OR REPLACE INTO settings VALUES('synced_at',?)", (now(),))
+                else:
+                    rows = parse_list(seed_path().read_text(encoding="utf-8-sig"))
+                db.executemany("INSERT OR IGNORE INTO datasets(key,name) VALUES(:key,:name)", rows)
+                seeded = True
+        if seeded and self.synthetic:
+            # 합성 목록은 처음부터 부속 자료 종류로 거를 수 있게 색인을 채운다.
+            from . import synthetic
+
+            for row in rows:
+                detail = synthetic.fetch_detail(row["key"])
+                self.save_snapshot(row["key"], "resources", detail["resources"], detail["sections"])
+
+    @property
+    def synthetic(self):
+        return self.source == "synthetic"
+
+    @staticmethod
+    def label(source):
+        return "합성 데이터" if source == "synthetic" else "AI Hub"
 
     @contextmanager
     def connect(self):

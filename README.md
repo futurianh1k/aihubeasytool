@@ -2,11 +2,14 @@
 
 Linux PC나 연구 서버에서 [AI Hub](https://aihub.or.kr) 데이터셋을 검색하고, 학습 파일과 부속 자료의 용량을 근거와 함께 확인한 뒤 필요한 항목만 받는 로컬 웹·CLI 프로그램이다. 기본 목록 867개는 API 키 없이 오프라인에서도 검색할 수 있다.
 
+Windows PC에서는 단일 실행 파일 `AIHubExplorer.exe`를 더블클릭해 바로 쓸 수 있다. 실행 파일은 기본으로 **합성 데이터 모드**로 동작하므로 AI Hub 계정·API 키·인터넷 없이 검색부터 다운로드, 실패·재시도까지 전체 흐름을 시연할 수 있다. [Windows 실행 파일과 합성 데이터 안내](docs/WINDOWS_SYNTHETIC.md)
+
 ![데이터셋 상세 화면에서 라벨 파일 하나를 선택하고 다운로드 미리보기를 연 모습](docs/images/04_preview.png)
 
 | 바로 가기 | 내용 |
 |---|---|
 | [발표 자료 (PPTX)](docs/presentation/aihubeasytool_발표자료.pptx) · [PDF](docs/presentation/aihubeasytool_발표자료.pdf) | 기획 의도, 시스템 구조, LLM 활용·디버깅 과정, 실행 결과 (10장) |
+| [Windows 실행 파일·합성 데이터](docs/WINDOWS_SYNTHETIC.md) | `AIHubExplorer.exe` 받기·실행, 합성 데이터셋 6종과 시연 시나리오, 직접 빌드 |
 | [시연 영상 (23초, MP4)](docs/demo/aihub-explorer-demo.mp4) | 검색 → 파일 선택 → 미리보기 → 부속 자료 → 작업 내역 |
 | [제품 요구사항](docs/PRD.md) · [구현 구조](docs/SCAFFOLD.md) · [개발 계획](docs/DEVELOPMENT_PLAN.md) | R1~R8 요구사항, 모듈 계약, 단계별 인수 기준과 참고 구현 리뷰 |
 
@@ -51,6 +54,8 @@ Linux PC나 연구 서버에서 [AI Hub](https://aihub.or.kr) 데이터셋을 �
 | 전송 | 학습 파일은 공식 `aihubshell`과 API 키로, 로그인이 필요한 첨부는 사용자가 직접 로그인한 브라우저 세션으로 처리 | R6 |
 | 작업 관리 | 웹 백그라운드 작업, 진행 단계·수신량·속도, 실패 원인, 결과 경로, 재시도 | R7 |
 | 호환성 | 기존 스크립트의 저장 경로, `AIHUBAPIKEY`·GPG 키, 폴더 잠금(`flock`) 공유. 키·쿠키를 로그와 이력에서 제외 | R8 |
+| 합성 데이터 | `--synthetic` 또는 `AIHUB_SYNTHETIC=1`. 결정적으로 생성한 데이터셋 6종(이미지·시계열·텍스트·음성)과 부속 자료로 크기 근거·상한 보류·로그인 실패·재시도를 재현. 상태 폴더를 분리하고 화면에 합성 모드를 표시 | 시연 |
+| Windows 실행 파일 | PyInstaller 단일 파일 `AIHubExplorer.exe`. 더블클릭으로 웹 탐색기와 브라우저 자동 실행, CLI 명령 위임. GitHub Actions `windows-latest`에서 테스트·빌드·스모크 검증 | 배포 |
 
 ## 3. 시스템 구조
 
@@ -102,7 +107,7 @@ flowchart TB
 
 | 항목 | 조건 | 용도 |
 |---|---|---|
-| OS | Linux (Ubuntu 등) | `fcntl` 기반 폴더 잠금을 사용한다. |
+| OS | Linux (Ubuntu 등), Windows 10/11 x64 | Linux는 기존 스크립트와 같은 디렉터리 `flock`을, Windows는 잠금 파일(`msvcrt`)을 사용한다. Windows의 학습 데이터 전송은 bash용 `aihubshell`이 필요하므로 합성 모드 또는 WSL을 사용한다. |
 | Python | 3.10 이상 | 패키지 실행. 3.13에서 테스트했다. |
 | 네트워크 | `aihub.or.kr`, `api.aihub.or.kr` HTTPS | 목록 갱신, 파일 트리, 상세 페이지 조회. 기본 목록 검색은 오프라인에서 동작한다. |
 | `aihubshell` | PATH에 설치 | 학습 데이터 **전송**. [AI Hub 공식 다운로드 안내](https://www.aihub.or.kr/devsport/apishell/list.do)를 따르고, 해당 데이터셋의 다운로드 승인을 받아야 한다. |
@@ -146,7 +151,8 @@ export AIHUBAPIKEY='발급받은-키'
 
 | 대상 | 위치 |
 |---|---|
-| SQLite와 로그인 세션 | `$XDG_STATE_HOME/aihubeasytool` (기본 `~/.local/state/aihubeasytool`) |
+| SQLite와 로그인 세션 | `$XDG_STATE_HOME/aihubeasytool` (기본 `~/.local/state/aihubeasytool`, Windows `%LOCALAPPDATA%\aihubeasytool`) |
+| 합성 데이터 모드 상태 | 같은 위치의 `aihubeasytool-synthetic` 폴더. 폴더마다 출처를 기록해 실제 목록과 섞이지 않는다. |
 | 결과 파일 | 실행 디렉터리의 `aihub-downloads/<데이터셋 번호>/` 또는 `--output`으로 지정한 루트 |
 | 시도별 부분 파일 | 저장 루트 아래 `.aihub-work/<작업ID>/` |
 | 암호화된 API 키 | `$XDG_CONFIG_HOME/aihub/api-key.gpg` (기본 `~/.config/aihub/api-key.gpg`) |
@@ -188,6 +194,19 @@ ssh -L 8765:127.0.0.1:8765 사용자@서버
 | `aihub retry <작업ID>` | 실패·중단 작업 재실행 |
 | `aihub login` | 그래픽 세션에서 AI Hub 직접 로그인 후 세션 저장 |
 | `aihub web [--port N] [--output 경로]` | 로컬 웹 탐색기 시작 |
+| `aihub --synthetic <명령>` | 계정·API 키 없이 합성 데이터로 같은 명령 실행 (`AIHUB_SYNTHETIC=1`과 같음) |
+
+### 합성 데이터 모드와 Windows 실행 파일
+
+```bash
+.venv/bin/aihub --synthetic web
+```
+
+```bash
+.venv/bin/aihub --synthetic download 900002 --files 920003
+```
+
+Windows에서는 `AIHubExplorer.exe`를 더블클릭하면 같은 웹 탐색기가 합성 데이터 모드로 열린다. 받는 방법, 옵션, 합성 데이터셋 구성과 시연 순서는 [Windows 실행 파일과 합성 데이터 안내](docs/WINDOWS_SYNTHETIC.md)에 정리했다.
 
 ### 예시: 가리비 라벨 파일 하나만 받기
 
@@ -269,6 +288,12 @@ DATASETKEY=593 ./aihub-download.sh
 | **공개 설명** | **모바일 레이아웃 (390px)** |
 | ![상세 페이지의 공개 설명 표를 보존해 표시](docs/images/06_sections.png) | ![모바일 폭에서 본 학습 파일 트리](docs/images/08_mobile.png) |
 
+합성 데이터 모드(Windows 실행 파일 기본 모드)의 화면이다. 상단 배너로 모드를 구분하고, 실제 모드와 같은 미리보기·보류·실패·재시도 규칙을 적용한다.
+
+| 합성 데이터 부속 자료 미리보기 (상한 3MB) | 합성 데이터 작업 내역 |
+|---|---|
+| ![서버 확인 2개 전송, 클릭형·크기 미확인 4개 보류](docs/images/09_synthetic_preview.png) | ![완료 2건과 로그인 필요 첨부의 HTTP 403 실패, 재시도 버튼](docs/images/10_synthetic_jobs.png) |
+
 같은 시점의 CLI 출력이다.
 
 ```text
@@ -304,9 +329,13 @@ $ aihub download 593 --resource model_manual-b909d4f97c04,model-71427efc2fbf --m
 | `tests/test_site.py` | 상세 페이지 파싱과 안정적 자료 ID, 만료 URL 비저장, `HEAD`·`Range` 크기 판정, 리다이렉트 검증 |
 | `tests/test_workflow.py` | 웹·CLI 동일 미리보기, 상한과 실제 수신량, 중단 복구, 기존 파일 보존, 폴더 잠금, 교차 출처 요청 차단 |
 | `tests/test_browser.py` | 브라우저 실행 실패 원인별 안내, 클릭형 첨부와 전용 전송기 파일 선택 |
+| `tests/test_synthetic.py` | 외부 호출 차단 상태의 합성 모드 E2E(웹·CLI 다운로드, 상한 보류, 로그인 실패, 백그라운드 재시도), 결정적 생성·크기, 상태 폴더 출처 분리, 파일 잠금·하드 링크 대체 복사 |
+| `packaging/smoke_test.py` | 빌드한 실행 파일 구동 검증: CLI 검색·다운로드, 웹 기동, `--worker` 백그라운드 작업, 첨부 |
 
 | 실행 일자 | 환경 | 결과 |
 |---|---|---|
+| 2026-12-17 | GitHub Actions `windows-latest`, Python 3.12 | 38개 중 36개 통과, 2개 건너뜀(Chrome 필요 1, POSIX 셸 스크립트 1). `AIHubExplorer.exe` 17 MB 빌드, 스모크 테스트 통과 |
+| 2026-12-17 | Linux, Python 3.13 | 38개 중 37개 통과, 1개 건너뜀(Chrome 필요). Linux 단일 실행 파일 스모크 테스트와 브라우저 합성 시연 시나리오 확인 |
 | 2026-12-15 | Linux, Python 3.13 | 26개 중 25개 통과, 1개 건너뜀(`test_native_download_and_external_client_picker`: Chrome과 `[browser]` 의존성 필요) |
 | 2026-12-15 | 실제 AI Hub 공개 API·페이지 | 목록 865개 동기화, 593번 파일 4개와 부속 자료 7개(영상 1, 첨부 6) 판독, 웹·CLI 미리보기 값 일치 |
 | 2026-12-03 | 개발 시점 기록([개발 계획](docs/DEVELOPMENT_PLAN.md)) | 자동 테스트 24개 통과, 실제 Chrome에서 선택·미리보기와 모바일 레이아웃 점검 |
@@ -352,6 +381,10 @@ LLM 코딩 에이전트에게 곧바로 코드를 요청하지 않고, 문서로
 | 서명·세션 URL이 이력에 남을 위험 | 첨부 링크에 만료 토큰(`x-amz-*`, `jsessionid` 등)이 포함될 수 있음 | 만료성 URL은 저장하지 않고, 리다이렉트마다 `aihub.or.kr` HTTPS 여부 검증 | `test_expiring_urls_not_returned`, `test_redirect_is_checked_before_reuse_of_session` |
 | 웹 API를 다른 사이트에서 호출할 위험 | 로컬 서버도 브라우저의 교차 출처 요청 대상이 될 수 있음 | 허용 호스트, POST의 `X-Requested-With`·`Origin` 검사, CSP·프레임 차단 | `test_missing_target_and_cross_origin_requests` |
 | SSH 서버에서 로그인 창이 열리지 않음 | `DISPLAY`가 없는 원격 세션 | 원인별 안내와 X11 전달 절차 출력 | `test_ssh_without_display_gets_forwarding_instructions` |
+| 합성 ZIP이 표시 크기보다 20~46% 큼 | 작은 라벨 항목이 많아 닫을 때 쓰는 ZIP 중앙 디렉터리 크기를 계산에서 빠뜨림 | 항목마다 중앙 디렉터리 크기(46 B + 이름)를 더해 목표의 97~101%로 맞춤 | `test_generated_files_are_deterministic_and_close_to_listed_size` |
+| 같은 합성 파일의 바이트가 실행 시각마다 다름 | ZIP 항목에 현재 시각이 기록됨 | 항목 시각을 고정값으로 기록 | 같은 테스트 |
+| Windows에서 `fcntl`·`/proc` 사용 불가 | Linux 전용 잠금과 프로세스 식별 | `osutil`로 분리: `msvcrt` 잠금, `GetProcessTimes` 기반 프로세스 식별, `%LOCALAPPDATA%` 상태 폴더 | `test_file_lock_is_exclusive`, `test_process_token_identifies_live_process`, Windows CI |
+| 단일 실행 파일에서 백그라운드 작업 실행 불가 | `python -m aihubeasytool.worker`는 실행 파일에 Python이 없어 동작하지 않음 | 실행 파일 자신을 `--worker`로 분리 실행하고 `PYINSTALLER_RESET_ENVIRONMENT=1`로 부모 종료와 무관하게 동작 | `packaging/smoke_test.py` [4] |
 
 ## 10. 한계와 후속 과제
 
@@ -360,4 +393,5 @@ LLM 코딩 에이전트에게 곧바로 코드를 요청하지 않고, 문서로
 | 미검증 | 실계정으로 로그인한 뒤 첨부 크기를 미리 받을 수 있는지, 승인 데이터셋의 `aihubshell` 실전송과 병합 결과는 계정이 있는 환경에서 확인해야 한다. 로그인 뒤에도 크기를 제공하지 않으면 ‘미확인’을 올바른 결과로 본다. |
 | 환경 의존 | 브라우저 첨부 테스트는 Chrome과 `[browser]` 의존성이 있을 때만 실행된다. 브라우저 조작이 필요한 작업은 해당 장비에 그래픽 세션이 있어야 한다. |
 | 데이터 변동 | 기본 목록은 867개이고 2026-12-15 온라인 동기화 결과는 865개였다. 화면은 동기화 시점의 실제 건수를 표시한다. |
-| 후속 과제 | 승인된 소용량 데이터셋으로 실환경 인수 테스트, 공식 AI Hub MCP 메타데이터 연계, 데이터패키지 조회·다운로드 지원 |
+| Windows 범위 | 실행 파일은 코드 서명이 없어 SmartScreen 경고가 뜰 수 있다. 실제 모드의 학습 데이터 전송(`aihubshell`)과 로그인 필요 첨부(Playwright)는 실행 파일에서 지원하지 않는다. 실제 Windows PC에서 더블클릭·브라우저 자동 열기·SmartScreen 동작은 CI(헤드리스 러너)로 확인할 수 없어 사용자 PC에서 확인이 필요하다. |
+| 후속 과제 | 코드 서명과 GitHub Release 배포, 승인된 소용량 데이터셋으로 실환경 인수 테스트, 공식 AI Hub MCP 메타데이터 연계, 데이터패키지 조회·다운로드 지원 |

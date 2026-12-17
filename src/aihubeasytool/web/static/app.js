@@ -317,7 +317,8 @@ function renderItems(tab) {
       ${selectable ? '<div class="checkbar"><div class="actions"><strong id="chosen"></strong>'+
         (files?'':'<label class="inline">파일당 상한 <input id="cap" type="text" value="'+esc(detail.cap)+'" placeholder="예: 1GB" maxlength="24"></label>')+
         '</div><button class="primary" data-act="preview">다운로드 미리보기</button></div>':""}
-      ${!files && items.some(i=>i.method==="button" || i.access==="login_required") ? '<p class="pad sub">로그인이 필요한 첨부는 서버 터미널에서 <code>aihub login</code>을 실행해 AI Hub 계정으로 로그인하세요.</p>':""}</section>`;
+      ${!files && detail?.synthetic ? '<p class="pad sub">합성 데이터는 클릭형 첨부를 보류하고, 로그인 필요 첨부는 전송 실패(HTTP 403)와 재시도를 재현합니다.</p>' : ""}
+      ${!files && !detail?.synthetic && items.some(i=>i.method==="button" || i.access==="login_required") ? '<p class="pad sub">로그인이 필요한 첨부는 서버 터미널에서 <code>aihub login</code>을 실행해 AI Hub 계정으로 로그인하세요.</p>':""}</section>`;
   syncSelection();
 }
 
@@ -517,8 +518,8 @@ async function showMode() {
     const state = await api("/api/status");
     const banner = document.querySelector("#mode-banner");
     if (!state.synthetic || !banner) return;
-    banner.innerHTML = '<div class="wrap"><strong>합성 데이터 모드</strong> · ' + esc(state.notice) +
-      ' · 저장 위치 <code>' + esc(state.output) + '</code></div>';
+    banner.innerHTML = '<div class="wrap"><strong>합성 데이터 모드</strong> · 실제 AI Hub 데이터가 아닌 시연용 생성 자료입니다. 계정·API 키 없이 전체 흐름을 체험할 수 있습니다. · 저장 위치 <code>' +
+      esc(state.output) + '</code></div>';
     banner.hidden = false;
   } catch { /* 상태 표시는 부가 정보이므로 본 화면 동작을 막지 않는다. */ }
 }
